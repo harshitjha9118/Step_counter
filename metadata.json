@@ -1,0 +1,6 @@
+{
+  "name": "Harsh Step Tracker",
+  "description": "Offline-first Android step counter powered by the hardware TYPE_STEP_COUNTER sensor with real-time progress, Room history, charts, and background tracking.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

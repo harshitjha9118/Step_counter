@@ -1,0 +1,47 @@
+<resources>
+    <string name="app_name">Harsh Step Tracker</string>
+
+    <!-- Navigation -->
+    <string name="nav_home">Home</string>
+    <string name="nav_history">History</string>
+    <string name="nav_statistics">Statistics</string>
+    <string name="nav_settings">Settings</string>
+
+    <!-- Sensor & Tracking Status -->
+    <string name="status_sensor_active">Hardware Sensor Active</string>
+    <string name="status_sensor_paused">Background Paused</string>
+    <string name="status_permission_needed">Permission Required</string>
+    <string name="status_sensor_unavailable">Sensor Unavailable</string>
+
+    <!-- Notification -->
+    <string name="notification_channel_tracking_name">Step Tracking</string>
+    <string name="notification_channel_tracking_desc">Shows real-time daily steps and progress while counting in the background.</string>
+    <string name="notification_channel_goal_name">Goal Achievements</string>
+    <string name="notification_channel_goal_desc">Notifies you when you hit your daily step target.</string>
+    <string name="notification_goal_reached_title">Daily Step Goal Reached!</string>
+
+    <!-- Permissions & Diagnostics -->
+    <string name="perm_activity_title">Enable Physical Activity Sensor</string>
+    <string name="perm_activity_desc">Harsh Step Tracker uses your phone\'s built-in low-power hardware step counter (TYPE_STEP_COUNTER) to count real steps accurately offline.</string>
+    <string name="perm_grant_button">Grant Permission</string>
+    <string name="perm_open_settings">Open Settings</string>
+    <string name="perm_notification_title">Allow Tracking Notification</string>
+    <string name="perm_notification_desc">Enable notifications to see live step progress in your status bar and keep background tracking uninterrupted.</string>
+    <string name="sensor_missing_title">Hardware Step Sensor Not Detected</string>
+    <string name="sensor_missing_desc">This device does not expose an Android TYPE_STEP_COUNTER hardware sensor. Harsh Step Tracker counts only genuine hardware steps and will never simulate fake data.</string>
+
+    <!-- Dashboard Metrics -->
+    <string name="metric_distance">Distance</string>
+    <string name="metric_calories">Calories</string>
+    <string name="metric_duration">Active Time</string>
+    <string name="unit_km">km</string>
+    <string name="unit_kcal">kcal</string>
+    <string name="unit_steps">steps</string>
+    <string name="goal_reached_badge">Goal Achieved</string>
+
+    <!-- Empty States -->
+    <string name="history_empty_title">Your Journey Starts Here</string>
+    <string name="history_empty_desc">Walk with your phone in your pocket or hand. Your daily, weekly, and monthly records will automatically appear and save offline.</string>
+    <string name="stats_empty_title">Not Enough Data Yet</string>
+    <string name="stats_empty_desc">Once your hardware step sensor logs activity, interactive charts, streaks, and distance trends will appear here.</string>
+</resources>
