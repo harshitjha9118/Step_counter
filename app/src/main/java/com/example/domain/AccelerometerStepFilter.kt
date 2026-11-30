@@ -208,10 +208,10 @@ class AccelerometerStepFilter {
     }
 
     companion object {
-        private const val GRAVITY_ALPHA = 0.85f
+        private const val GRAVITY_ALPHA = 0.96f             // ~0.33 Hz cutoff at 50 Hz preserves slow/gentle steps
         private const val SMA_WINDOW_SIZE = 4
-        private const val MIN_PEAK_THRESHOLD_MPS2 = 0.90f   // Sensitive enough for gentle/short indoor steps
-        private const val MIN_PROMINENCE_MPS2 = 0.72f       // Clear peak-to-valley separation
+        private const val MIN_PEAK_THRESHOLD_MPS2 = 0.85f   // Sensitive enough for gentle/short indoor steps
+        private const val MIN_PROMINENCE_MPS2 = 0.70f       // Clear peak-to-valley separation
         private const val MAX_HUMAN_STEP_ACCEL_MPS2 = 18.0f // Rejects violent hand shaking / phone drops
         private const val MIN_STEP_INTERVAL_MS = 280L       // ~214 spm brisk upper limit
         private const val MAX_STEP_INTERVAL_MS = 1_450L     // ~41 spm very slow/gentle walking lower limit

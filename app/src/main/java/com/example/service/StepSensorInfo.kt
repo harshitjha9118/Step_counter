@@ -29,7 +29,8 @@ data class StepSensorInfo(
         get() = activeSource != ActiveSensorSource.NONE
 
     val requiresActivityRecognitionPermission: Boolean
-        get() = hasStepCounter || hasStepDetector
+        get() = hasStepCounter || hasStepDetector ||
+            (isAnyStepTrackingAvailable && Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE)
 
     companion object {
         fun inspect(context: Context): StepSensorInfo {

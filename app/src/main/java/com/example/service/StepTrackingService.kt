@@ -220,18 +220,24 @@ class StepTrackingService : Service(), SensorEventListener {
             activeSession = _walkingSession.value
         )
 
-        val foregroundType = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
-            var mask = 0
-            if (StepPermissionHelper.hasActivityRecognitionPermission(this)) {
-                mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+        val foregroundType = when {
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE -> {
+                var mask = 0
+                if (StepPermissionHelper.hasActivityRecognitionPermission(this)) {
+                    mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_HEALTH
+                }
+                if (includeLocationType && StepPermissionHelper.hasAnyLocationPermission(this)) {
+                    mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+                }
+                if (mask == 0) return false
+                mask
             }
-            if (includeLocationType && StepPermissionHelper.hasAnyLocationPermission(this)) {
-                mask = mask or ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
+            Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+                includeLocationType &&
+                StepPermissionHelper.hasAnyLocationPermission(this) -> {
+                ServiceInfo.FOREGROUND_SERVICE_TYPE_LOCATION
             }
-            if (mask == 0) return false
-            mask
-        } else {
-            0
+            else -> 0
         }
 
         return runCatching {
