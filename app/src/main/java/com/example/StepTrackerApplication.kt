@@ -19,6 +19,7 @@ class StepTrackerApplication : Application() {
     val stepRepository: StepRepository by lazy {
         StepRepository(
             dailyStepDao = database.dailyStepDao(),
+            walkingSessionDao = database.walkingSessionDao(),
             preferencesStore = preferencesStore
         )
     }

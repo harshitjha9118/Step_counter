@@ -13,6 +13,8 @@ import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import com.example.domain.FitnessCalculator
 import com.example.domain.SensorTrackingState
+import com.example.domain.StrideCalibrationEngine
+import com.example.domain.StrideCalibrationSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.catch
 import kotlinx.coroutines.flow.first
@@ -26,15 +28,27 @@ enum class ThemeMode(val label: String) {
 }
 
 data class UserSettings(
+    val userName: String = DEFAULT_USER_NAME,
     val dailyStepGoal: Int = 10_000,
     val heightCm: Float = 172f,
     val weightKg: Float = 70f,
-    val strideLengthCm: Float = 71f,
-    val autoCalculateStride: Boolean = true,
+    val strideLengthCm: Float = FitnessCalculator.estimateStrideLengthCm(172f),
+    val strideCalibrationSource: StrideCalibrationSource = StrideCalibrationSource.HEIGHT_ESTIMATE,
+    val calibratedStrideCm: Float? = null,
+    val autoStrideCalibrationEnabled: Boolean = true,
+    val lastCalibratedTimestampMs: Long = 0L,
+    val calibrationSampleSteps: Long = 0L,
     val themeMode: ThemeMode = ThemeMode.SYSTEM,
     val backgroundTrackingEnabled: Boolean = true,
-    val goalNotificationEnabled: Boolean = true
-)
+    val goalNotificationEnabled: Boolean = true,
+    val sessionNotificationsEnabled: Boolean = true,
+    val permissionReminderEnabled: Boolean = true,
+    val gpsHighAccuracyEnabled: Boolean = true
+) {
+    companion object {
+        const val DEFAULT_USER_NAME = "Harsh"
+    }
+}
 
 private val Context.stepDataStore: DataStore<Preferences> by preferencesDataStore(
     name = "harsh_step_tracker_prefs"
@@ -43,14 +57,22 @@ private val Context.stepDataStore: DataStore<Preferences> by preferencesDataStor
 class StepPreferencesStore(private val context: Context) {
 
     private object Keys {
+        val USER_NAME = stringPreferencesKey("user_display_name")
         val DAILY_GOAL = intPreferencesKey("daily_step_goal")
         val HEIGHT_CM = floatPreferencesKey("height_cm")
         val WEIGHT_KG = floatPreferencesKey("weight_kg")
         val STRIDE_LENGTH_CM = floatPreferencesKey("stride_length_cm")
-        val AUTO_STRIDE = booleanPreferencesKey("auto_calculate_stride")
+        val STRIDE_SOURCE = stringPreferencesKey("stride_calibration_source")
+        val CALIBRATED_STRIDE_CM = floatPreferencesKey("gps_calibrated_stride_cm")
+        val AUTO_STRIDE_CALIBRATION = booleanPreferencesKey("auto_gps_stride_calibration")
+        val LAST_CALIBRATED_TS = longPreferencesKey("last_calibrated_timestamp_ms")
+        val CALIBRATION_SAMPLE_STEPS = longPreferencesKey("calibration_sample_steps")
         val THEME_MODE = stringPreferencesKey("theme_mode")
         val BACKGROUND_TRACKING = booleanPreferencesKey("background_tracking_enabled")
         val GOAL_NOTIFICATION = booleanPreferencesKey("goal_notification_enabled")
+        val SESSION_NOTIFICATION = booleanPreferencesKey("session_notification_enabled")
+        val PERMISSION_REMINDER = booleanPreferencesKey("permission_reminder_enabled")
+        val GPS_HIGH_ACCURACY = booleanPreferencesKey("gps_high_accuracy_enabled")
 
         // Hardware sensor baseline & state keys
         val ACTIVE_DATE = stringPreferencesKey("sensor_active_date")
@@ -67,30 +89,65 @@ class StepPreferencesStore(private val context: Context) {
     }
 
     val userSettingsFlow: Flow<UserSettings> = safeData.map { prefs ->
-        val height = prefs[Keys.HEIGHT_CM] ?: 172f
-        val autoStride = prefs[Keys.AUTO_STRIDE] ?: true
-        val stride = if (autoStride) {
-            FitnessCalculator.estimateStrideLengthCm(height)
-        } else {
-            prefs[Keys.STRIDE_LENGTH_CM] ?: FitnessCalculator.estimateStrideLengthCm(height)
+        val rawName = prefs[Keys.USER_NAME]?.trim()
+        val userName = if (rawName.isNullOrBlank()) UserSettings.DEFAULT_USER_NAME else rawName
+        val height = (prefs[Keys.HEIGHT_CM] ?: 172f).coerceIn(120f, 230f)
+        val weight = (prefs[Keys.WEIGHT_KG] ?: 70f).coerceIn(30f, 200f)
+
+        val calibratedStride = prefs[Keys.CALIBRATED_STRIDE_CM]
+            ?.takeIf { it in StrideCalibrationEngine.MIN_VALID_STRIDE_CM..StrideCalibrationEngine.MAX_VALID_STRIDE_CM }
+        val manualStride = prefs[Keys.STRIDE_LENGTH_CM]
+            ?.takeIf { it in StrideCalibrationEngine.MIN_VALID_STRIDE_CM..StrideCalibrationEngine.MAX_VALID_STRIDE_CM }
+
+        val sourceStr = prefs[Keys.STRIDE_SOURCE]
+        val parsedSource = sourceStr?.let { runCatching { StrideCalibrationSource.valueOf(it) }.getOrNull() }
+
+        val effectiveSource = when {
+            parsedSource == StrideCalibrationSource.MANUAL && manualStride != null -> StrideCalibrationSource.MANUAL
+            parsedSource == StrideCalibrationSource.AUTO_GPS && calibratedStride != null -> StrideCalibrationSource.AUTO_GPS
+            calibratedStride != null && parsedSource == null -> StrideCalibrationSource.AUTO_GPS
+            else -> StrideCalibrationSource.HEIGHT_ESTIMATE
         }
+
+        val effectiveStride = when (effectiveSource) {
+            StrideCalibrationSource.MANUAL -> manualStride ?: FitnessCalculator.estimateStrideLengthCm(height)
+            StrideCalibrationSource.AUTO_GPS -> calibratedStride ?: FitnessCalculator.estimateStrideLengthCm(height)
+            StrideCalibrationSource.HEIGHT_ESTIMATE -> FitnessCalculator.estimateStrideLengthCm(height)
+        }
+
         val themeStr = prefs[Keys.THEME_MODE] ?: ThemeMode.SYSTEM.name
         val theme = runCatching { ThemeMode.valueOf(themeStr) }.getOrDefault(ThemeMode.SYSTEM)
 
         UserSettings(
+            userName = userName,
             dailyStepGoal = (prefs[Keys.DAILY_GOAL] ?: 10_000).coerceIn(1_000, 50_000),
-            heightCm = height.coerceIn(120f, 230f),
-            weightKg = (prefs[Keys.WEIGHT_KG] ?: 70f).coerceIn(30f, 200f),
-            strideLengthCm = stride.coerceIn(40f, 120f),
-            autoCalculateStride = autoStride,
+            heightCm = height,
+            weightKg = weight,
+            strideLengthCm = effectiveStride,
+            strideCalibrationSource = effectiveSource,
+            calibratedStrideCm = calibratedStride,
+            autoStrideCalibrationEnabled = prefs[Keys.AUTO_STRIDE_CALIBRATION] ?: true,
+            lastCalibratedTimestampMs = prefs[Keys.LAST_CALIBRATED_TS] ?: 0L,
+            calibrationSampleSteps = prefs[Keys.CALIBRATION_SAMPLE_STEPS] ?: 0L,
             themeMode = theme,
             backgroundTrackingEnabled = prefs[Keys.BACKGROUND_TRACKING] ?: true,
-            goalNotificationEnabled = prefs[Keys.GOAL_NOTIFICATION] ?: true
+            goalNotificationEnabled = prefs[Keys.GOAL_NOTIFICATION] ?: true,
+            sessionNotificationsEnabled = prefs[Keys.SESSION_NOTIFICATION] ?: true,
+            permissionReminderEnabled = prefs[Keys.PERMISSION_REMINDER] ?: true,
+            gpsHighAccuracyEnabled = prefs[Keys.GPS_HIGH_ACCURACY] ?: true
         )
     }
 
     val sensorTrackingStateFlow: Flow<SensorTrackingState> = safeData.map { prefs ->
-        mapSensorState(prefs)
+        SensorTrackingState(
+            activeDate = prefs[Keys.ACTIVE_DATE] ?: "",
+            lastRawSensorValue = prefs[Keys.LAST_RAW_SENSOR] ?: -1L,
+            accumulatedStepsToday = prefs[Keys.ACCUMULATED_STEPS_TODAY] ?: 0L,
+            walkingDurationMsToday = prefs[Keys.WALKING_DURATION_MS_TODAY] ?: 0L,
+            lastStepEventTimestampMs = prefs[Keys.LAST_STEP_EVENT_TS] ?: 0L,
+            rebootPending = prefs[Keys.REBOOT_PENDING] ?: false,
+            goalNotifiedDate = prefs[Keys.GOAL_NOTIFIED_DATE] ?: ""
+        )
     }
 
     suspend fun getUserSettings(): UserSettings = userSettingsFlow.first()
@@ -109,29 +166,67 @@ class StepPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun updateUserName(name: String) {
+        val cleaned = name.trim().take(30).ifBlank { UserSettings.DEFAULT_USER_NAME }
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.USER_NAME] = cleaned
+        }
+    }
+
     suspend fun updateDailyGoal(goal: Int) {
         context.stepDataStore.edit { prefs ->
             prefs[Keys.DAILY_GOAL] = goal.coerceIn(1_000, 50_000)
         }
     }
 
-    suspend fun updateBodyMetrics(
-        heightCm: Float,
-        weightKg: Float,
-        strideLengthCm: Float,
-        autoCalculateStride: Boolean
-    ) {
-        val clampedHeight = heightCm.coerceIn(120f, 230f)
-        val effectiveStride = if (autoCalculateStride) {
-            FitnessCalculator.estimateStrideLengthCm(clampedHeight)
-        } else {
-            strideLengthCm.coerceIn(40f, 120f)
-        }
+    suspend fun updateBodyMetrics(heightCm: Float, weightKg: Float) {
         context.stepDataStore.edit { prefs ->
-            prefs[Keys.HEIGHT_CM] = clampedHeight
+            prefs[Keys.HEIGHT_CM] = heightCm.coerceIn(120f, 230f)
             prefs[Keys.WEIGHT_KG] = weightKg.coerceIn(30f, 200f)
-            prefs[Keys.STRIDE_LENGTH_CM] = effectiveStride
-            prefs[Keys.AUTO_STRIDE] = autoCalculateStride
+        }
+    }
+
+    suspend fun saveManualStride(strideCm: Float) {
+        val clamped = strideCm.coerceIn(
+            StrideCalibrationEngine.MIN_VALID_STRIDE_CM,
+            StrideCalibrationEngine.MAX_VALID_STRIDE_CM
+        )
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.STRIDE_LENGTH_CM] = clamped
+            prefs[Keys.STRIDE_SOURCE] = StrideCalibrationSource.MANUAL.name
+        }
+    }
+
+    suspend fun saveGpsCalibratedStride(
+        strideCm: Float,
+        sampleSteps: Long,
+        timestampMs: Long = System.currentTimeMillis()
+    ) {
+        val clamped = strideCm.coerceIn(
+            StrideCalibrationEngine.MIN_VALID_STRIDE_CM,
+            StrideCalibrationEngine.MAX_VALID_STRIDE_CM
+        )
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.CALIBRATED_STRIDE_CM] = clamped
+            prefs[Keys.STRIDE_SOURCE] = StrideCalibrationSource.AUTO_GPS.name
+            prefs[Keys.LAST_CALIBRATED_TS] = timestampMs
+            prefs[Keys.CALIBRATION_SAMPLE_STEPS] = sampleSteps
+        }
+    }
+
+    suspend fun resetStrideCalibration() {
+        context.stepDataStore.edit { prefs ->
+            prefs.remove(Keys.CALIBRATED_STRIDE_CM)
+            prefs.remove(Keys.STRIDE_LENGTH_CM)
+            prefs[Keys.STRIDE_SOURCE] = StrideCalibrationSource.HEIGHT_ESTIMATE.name
+            prefs[Keys.LAST_CALIBRATED_TS] = 0L
+            prefs[Keys.CALIBRATION_SAMPLE_STEPS] = 0L
+        }
+    }
+
+    suspend fun updateAutoStrideCalibrationEnabled(enabled: Boolean) {
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.AUTO_STRIDE_CALIBRATION] = enabled
         }
     }
 
@@ -153,6 +248,24 @@ class StepPreferencesStore(private val context: Context) {
         }
     }
 
+    suspend fun updateSessionNotificationsEnabled(enabled: Boolean) {
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.SESSION_NOTIFICATION] = enabled
+        }
+    }
+
+    suspend fun updatePermissionReminderEnabled(enabled: Boolean) {
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.PERMISSION_REMINDER] = enabled
+        }
+    }
+
+    suspend fun updateGpsHighAccuracyEnabled(enabled: Boolean) {
+        context.stepDataStore.edit { prefs ->
+            prefs[Keys.GPS_HIGH_ACCURACY] = enabled
+        }
+    }
+
     suspend fun resetSensorTrackingState(todayDate: String, keepLastRawSensor: Long) {
         context.stepDataStore.edit { prefs ->
             prefs[Keys.ACTIVE_DATE] = todayDate
@@ -163,17 +276,5 @@ class StepPreferencesStore(private val context: Context) {
             prefs[Keys.REBOOT_PENDING] = false
             prefs[Keys.GOAL_NOTIFIED_DATE] = ""
         }
-    }
-
-    private fun mapSensorState(prefs: Preferences): SensorTrackingState {
-        return SensorTrackingState(
-            activeDate = prefs[Keys.ACTIVE_DATE] ?: "",
-            lastRawSensorValue = prefs[Keys.LAST_RAW_SENSOR] ?: -1L,
-            accumulatedStepsToday = prefs[Keys.ACCUMULATED_STEPS_TODAY] ?: 0L,
-            walkingDurationMsToday = prefs[Keys.WALKING_DURATION_MS_TODAY] ?: 0L,
-            lastStepEventTimestampMs = prefs[Keys.LAST_STEP_EVENT_TS] ?: 0L,
-            rebootPending = prefs[Keys.REBOOT_PENDING] ?: false,
-            goalNotifiedDate = prefs[Keys.GOAL_NOTIFIED_DATE] ?: ""
-        )
     }
 }

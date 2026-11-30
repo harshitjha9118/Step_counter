@@ -12,5 +12,7 @@ data class DailyStepEntity(
     val distanceKm: Double,
     val caloriesKcal: Double,
     val durationSeconds: Long,
-    val updatedAtMs: Long
+    val updatedAtMs: Long,
+    val gpsDistanceKm: Double = 0.0,
+    val gpsSteps: Long = 0L
 )

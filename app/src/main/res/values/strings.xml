@@ -1,10 +1,10 @@
 <resources>
-    <string name="app_name">Harsh Step Tracker</string>
+    <string name="app_name">Smart Step Counter</string>
 
     <!-- Navigation -->
     <string name="nav_home">Home</string>
+    <string name="nav_walking">Walking</string>
     <string name="nav_history">History</string>
-    <string name="nav_statistics">Statistics</string>
     <string name="nav_settings">Settings</string>
 
     <!-- Sensor & Tracking Status -->
@@ -13,35 +13,40 @@
     <string name="status_permission_needed">Permission Required</string>
     <string name="status_sensor_unavailable">Sensor Unavailable</string>
 
-    <!-- Notification -->
-    <string name="notification_channel_tracking_name">Step Tracking</string>
-    <string name="notification_channel_tracking_desc">Shows real-time daily steps and progress while counting in the background.</string>
-    <string name="notification_channel_goal_name">Goal Achievements</string>
-    <string name="notification_channel_goal_desc">Notifies you when you hit your daily step target.</string>
-    <string name="notification_goal_reached_title">Daily Step Goal Reached!</string>
+    <!-- Notifications -->
+    <string name="notification_channel_tracking_name">Step &amp; Walking Tracking</string>
+    <string name="notification_channel_tracking_desc">Shows live daily steps and active GPS walking session progress.</string>
+    <string name="notification_channel_goal_name">Goals &amp; Session Alerts</string>
+    <string name="notification_channel_goal_desc">Notifies you when you complete your daily step goal, stop a walk, or need to grant sensor permissions.</string>
+    <string name="notification_goal_reached_title">Daily Step Goal Completed!</string>
+    <string name="notification_session_stopped_title">Walking Session Completed</string>
+    <string name="notification_permission_missing_title">Step Tracking Permission Needed</string>
+    <string name="notification_permission_missing_body">Grant Physical Activity permission so Smart Step Counter can count your steps accurately.</string>
 
     <!-- Permissions & Diagnostics -->
     <string name="perm_activity_title">Enable Physical Activity Sensor</string>
-    <string name="perm_activity_desc">Harsh Step Tracker uses your phone\'s built-in low-power hardware step counter (TYPE_STEP_COUNTER) to count real steps accurately offline.</string>
+    <string name="perm_activity_desc">Smart Step Counter uses your phone\'s built-in hardware step sensors (TYPE_STEP_COUNTER &amp; TYPE_STEP_DETECTOR) with low-power filtering to count genuine steps offline.</string>
+    <string name="perm_location_title">Enable GPS for Walking Tracker</string>
+    <string name="perm_location_desc">Precise location is used strictly while you run an active walking session to measure GPS distance, live speed, route map, and automatic stride calibration. Location data never leaves your device.</string>
     <string name="perm_grant_button">Grant Permission</string>
     <string name="perm_open_settings">Open Settings</string>
-    <string name="perm_notification_title">Allow Tracking Notification</string>
-    <string name="perm_notification_desc">Enable notifications to see live step progress in your status bar and keep background tracking uninterrupted.</string>
-    <string name="sensor_missing_title">Hardware Step Sensor Not Detected</string>
-    <string name="sensor_missing_desc">This device does not expose an Android TYPE_STEP_COUNTER hardware sensor. Harsh Step Tracker counts only genuine hardware steps and will never simulate fake data.</string>
+    <string name="perm_notification_title">Allow Tracking Notifications</string>
+    <string name="perm_notification_desc">Enable notifications to see live step &amp; walking session updates, daily goal celebrations, and permission reminders.</string>
+    <string name="sensor_missing_title">Hardware Step Sensor Unavailable</string>
+    <string name="sensor_missing_desc">This device does not expose a dedicated step counter sensor. Smart Step Counter will use filtered accelerometer fallback if available and will never simulate fake steps.</string>
 
     <!-- Dashboard Metrics -->
     <string name="metric_distance">Distance</string>
     <string name="metric_calories">Calories</string>
     <string name="metric_duration">Active Time</string>
+    <string name="metric_speed">Speed</string>
+    <string name="metric_stride">Stride</string>
     <string name="unit_km">km</string>
     <string name="unit_kcal">kcal</string>
     <string name="unit_steps">steps</string>
     <string name="goal_reached_badge">Goal Achieved</string>
 
     <!-- Empty States -->
-    <string name="history_empty_title">Your Journey Starts Here</string>
-    <string name="history_empty_desc">Walk with your phone in your pocket or hand. Your daily, weekly, and monthly records will automatically appear and save offline.</string>
-    <string name="stats_empty_title">Not Enough Data Yet</string>
-    <string name="stats_empty_desc">Once your hardware step sensor logs activity, interactive charts, streaks, and distance trends will appear here.</string>
+    <string name="history_empty_title">Your Walking Story Begins Here</string>
+    <string name="history_empty_desc">Walk normally or start a GPS walking session. Daily stats, charts, and walking routes are automatically saved offline on your device.</string>
 </resources>

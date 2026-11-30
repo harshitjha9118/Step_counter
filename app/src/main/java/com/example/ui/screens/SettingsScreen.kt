@@ -324,7 +324,7 @@ fun SettingsScreen(
                     title = "Offline Privacy & Data"
                 ) {
                     Text(
-                        text = "Harsh Step Tracker works 100% offline with zero internet permissions. All walking history is saved exclusively on your device using Room SQLite.",
+                        text = "Step Tracker works 100% offline with zero internet permissions. All walking history is saved exclusively on your device using Room SQLite.",
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant
                     )

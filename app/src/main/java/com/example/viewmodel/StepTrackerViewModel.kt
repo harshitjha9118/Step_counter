@@ -8,14 +8,21 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.example.StepTrackerApplication
 import com.example.data.local.DailyStepEntity
+import com.example.data.local.WalkingSessionEntity
 import com.example.data.preferences.ThemeMode
 import com.example.data.preferences.UserSettings
 import com.example.data.repository.StepRepository
 import com.example.domain.DateUtils
+import com.example.domain.DistanceSource
 import com.example.domain.FitnessCalculator
+import com.example.domain.SmartDistanceResolver
+import com.example.service.ActiveSensorSource
+import com.example.service.ActiveWalkingSessionState
+import com.example.service.StepNotificationHelper
 import com.example.service.StepPermissionHelper
 import com.example.service.StepSensorInfo
 import com.example.service.StepTrackingService
+import com.example.service.WalkingSessionStatus
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -26,7 +33,8 @@ import kotlinx.coroutines.launch
 enum class HistoryTab(val label: String) {
     DAILY("Daily"),
     WEEKLY("Weekly"),
-    MONTHLY("Monthly")
+    MONTHLY("Monthly"),
+    SESSIONS("Sessions")
 }
 
 enum class StatsRange(val label: String) {
@@ -95,12 +103,30 @@ data class StepTrackerUiState(
         durationSeconds = 0L,
         updatedAtMs = 0L
     ),
+    val yesterdayRecord: DailyStepEntity? = null,
+    val todayDistanceKm: Double = 0.0,
+    val todayDistanceSource: DistanceSource = DistanceSource.ESTIMATED,
+    val currentWalkingSpeedKmh: Double = 0.0,
     val averageCadenceSpm: Int = 0,
     val userSettings: UserSettings = UserSettings(),
-    val sensorInfo: StepSensorInfo = StepSensorInfo(false, "Checking...", "", 0f, 0),
+    val sensorInfo: StepSensorInfo = StepSensorInfo(
+        hasStepCounter = false,
+        hasStepDetector = false,
+        hasAccelerometer = false,
+        activeSource = ActiveSensorSource.NONE,
+        sensorName = "Checking...",
+        vendor = "",
+        powerMa = 0f,
+        fifoMaxEventCount = 0
+    ),
+    val activeSensorSource: ActiveSensorSource = ActiveSensorSource.NONE,
     val hasActivityPermission: Boolean = false,
+    val hasLocationPermission: Boolean = false,
+    val hasFineLocationPermission: Boolean = false,
     val hasNotificationPermission: Boolean = true,
     val isServiceRunning: Boolean = false,
+    val activeWalkingSession: ActiveWalkingSessionState = ActiveWalkingSessionState(),
+    val walkingSessions: List<WalkingSessionEntity> = emptyList(),
     val dailyHistory: List<DailyStepEntity> = emptyList(),
     val weeklyHistory: List<WeeklyHistorySummary> = emptyList(),
     val monthlyHistory: List<MonthlyHistorySummary> = emptyList(),
@@ -129,7 +155,16 @@ private data class RuntimeEnvState(
     val todayIso: String,
     val sensorInfo: StepSensorInfo,
     val hasActivityPermission: Boolean,
+    val hasLocationPermission: Boolean,
+    val hasFineLocationPermission: Boolean,
     val hasNotificationPermission: Boolean
+)
+
+private data class ServiceLiveBundle(
+    val isServiceRunning: Boolean,
+    val activeSource: ActiveSensorSource,
+    val walkingSession: ActiveWalkingSessionState,
+    val liveSpeedKmh: Double
 )
 
 class StepTrackerViewModel(
@@ -139,16 +174,27 @@ class StepTrackerViewModel(
 
     private val envState = MutableStateFlow(readRuntimeEnv())
 
+    private val serviceBundleFlow = combine(
+        StepTrackingService.isRunning,
+        StepTrackingService.activeSensorSource,
+        StepTrackingService.walkingSession,
+        StepTrackingService.liveWalkingSpeedKmh
+    ) { running, source, session, speed ->
+        ServiceLiveBundle(running, source, session, speed)
+    }
+
     val uiState: StateFlow<StepTrackerUiState> = combine(
         repository.allHistoryFlow,
+        repository.allWalkingSessionsFlow,
         repository.userSettingsFlow,
-        StepTrackingService.isRunning,
+        serviceBundleFlow,
         envState
-    ) { allRecords, settings, serviceRunning, env ->
+    ) { allRecords, sessions, settings, serviceBundle, env ->
         buildUiState(
             allRecords = allRecords,
+            sessions = sessions,
             settings = settings,
-            serviceRunning = serviceRunning,
+            serviceBundle = serviceBundle,
             env = env
         )
     }.stateIn(
@@ -156,7 +202,10 @@ class StepTrackerViewModel(
         started = SharingStarted.WhileSubscribed(5_000),
         initialValue = StepTrackerUiState(
             sensorInfo = envState.value.sensorInfo,
+            activeSensorSource = envState.value.sensorInfo.activeSource,
             hasActivityPermission = envState.value.hasActivityPermission,
+            hasLocationPermission = envState.value.hasLocationPermission,
+            hasFineLocationPermission = envState.value.hasFineLocationPermission,
             hasNotificationPermission = envState.value.hasNotificationPermission
         )
     )
@@ -173,15 +222,22 @@ class StepTrackerViewModel(
         viewModelScope.launch {
             repository.checkAndHandleDayRollover()
             val settings = repository.getUserSettings()
-            if (settings.backgroundTrackingEnabled &&
-                updatedEnv.sensorInfo.isHardwareAvailable &&
-                updatedEnv.hasActivityPermission
-            ) {
+            val canStartBg = settings.backgroundTrackingEnabled &&
+                updatedEnv.sensorInfo.isAnyStepTrackingAvailable &&
+                (!updatedEnv.sensorInfo.requiresActivityRecognitionPermission || updatedEnv.hasActivityPermission)
+
+            if (canStartBg) {
                 if (StepTrackingService.isRunning.value) {
                     StepTrackingService.flush(getApplication())
                 } else {
                     StepTrackingService.start(getApplication())
                 }
+            } else if (settings.backgroundTrackingEnabled &&
+                settings.permissionReminderEnabled &&
+                updatedEnv.sensorInfo.requiresActivityRecognitionPermission &&
+                !updatedEnv.hasActivityPermission
+            ) {
+                StepNotificationHelper.notifyPermissionMissing(getApplication())
             }
         }
     }
@@ -192,6 +248,35 @@ class StepTrackerViewModel(
         }
     }
 
+    fun onForegroundFallbackStepDelta(delta: Long) {
+        viewModelScope.launch {
+            repository.processFallbackStepDelta(delta)
+        }
+    }
+
+    fun startWalkingSession() {
+        refreshEnvironmentAndRollover()
+        StepTrackingService.startWalkingSession(getApplication())
+    }
+
+    fun pauseWalkingSession() {
+        StepTrackingService.pauseWalkingSession(getApplication())
+    }
+
+    fun resumeWalkingSession() {
+        StepTrackingService.resumeWalkingSession(getApplication())
+    }
+
+    fun stopWalkingSession() {
+        StepTrackingService.stopWalkingSession(getApplication())
+    }
+
+    fun updateUserName(name: String) {
+        viewModelScope.launch {
+            repository.updateUserName(name)
+        }
+    }
+
     fun updateDailyGoal(goal: Int) {
         viewModelScope.launch {
             repository.updateDailyGoal(goal)
@@ -199,20 +284,30 @@ class StepTrackerViewModel(
         }
     }
 
-    fun updateBodyMetrics(
-        heightCm: Float,
-        weightKg: Float,
-        strideLengthCm: Float,
-        autoCalculateStride: Boolean
-    ) {
+    fun updateBodyMetrics(heightCm: Float, weightKg: Float) {
         viewModelScope.launch {
-            repository.updateBodyMetrics(
-                heightCm = heightCm,
-                weightKg = weightKg,
-                strideLengthCm = strideLengthCm,
-                autoCalculateStride = autoCalculateStride
-            )
+            repository.updateBodyMetrics(heightCm, weightKg)
             StepTrackingService.flush(getApplication())
+        }
+    }
+
+    fun saveManualStride(strideCm: Float) {
+        viewModelScope.launch {
+            repository.saveManualStride(strideCm)
+            StepTrackingService.flush(getApplication())
+        }
+    }
+
+    fun resetStrideCalibration() {
+        viewModelScope.launch {
+            repository.resetStrideCalibration()
+            StepTrackingService.flush(getApplication())
+        }
+    }
+
+    fun setAutoStrideCalibrationEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateAutoStrideCalibrationEnabled(enabled)
         }
     }
 
@@ -227,12 +322,8 @@ class StepTrackerViewModel(
             repository.updateBackgroundTrackingEnabled(enabled)
             val app = getApplication<Application>()
             if (enabled) {
-                if (StepSensorInfo.inspect(app).isHardwareAvailable &&
-                    StepPermissionHelper.hasActivityRecognitionPermission(app)
-                ) {
-                    StepTrackingService.start(app)
-                }
-            } else {
+                StepTrackingService.start(app)
+            } else if (!StepTrackingService.walkingSession.value.isRunningOrPaused) {
                 StepTrackingService.stop(app)
             }
         }
@@ -241,6 +332,24 @@ class StepTrackerViewModel(
     fun setGoalNotificationEnabled(enabled: Boolean) {
         viewModelScope.launch {
             repository.updateGoalNotificationEnabled(enabled)
+        }
+    }
+
+    fun setSessionNotificationsEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateSessionNotificationsEnabled(enabled)
+        }
+    }
+
+    fun setPermissionReminderEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updatePermissionReminderEnabled(enabled)
+        }
+    }
+
+    fun setGpsHighAccuracyEnabled(enabled: Boolean) {
+        viewModelScope.launch {
+            repository.updateGpsHighAccuracyEnabled(enabled)
         }
     }
 
@@ -257,17 +366,21 @@ class StepTrackerViewModel(
             todayIso = DateUtils.todayIsoDate(),
             sensorInfo = StepSensorInfo.inspect(ctx),
             hasActivityPermission = StepPermissionHelper.hasActivityRecognitionPermission(ctx),
+            hasLocationPermission = StepPermissionHelper.hasAnyLocationPermission(ctx),
+            hasFineLocationPermission = StepPermissionHelper.hasFineLocationPermission(ctx),
             hasNotificationPermission = StepPermissionHelper.hasNotificationPermission(ctx)
         )
     }
 
     private fun buildUiState(
         allRecords: List<DailyStepEntity>,
+        sessions: List<WalkingSessionEntity>,
         settings: UserSettings,
-        serviceRunning: Boolean,
+        serviceBundle: ServiceLiveBundle,
         env: RuntimeEnvState
     ): StepTrackerUiState {
         val todayIso = env.todayIso
+        val yesterdayIso = DateUtils.offsetDays(todayIso, -1)
         val recordsByDate = allRecords.associateBy { it.date }
         val todayEntity = recordsByDate[todayIso] ?: DailyStepEntity(
             date = todayIso,
@@ -278,6 +391,34 @@ class StepTrackerViewModel(
             durationSeconds = 0L,
             updatedAtMs = 0L
         )
+        val yesterdayEntity = recordsByDate[yesterdayIso]
+
+        // Combine persisted today's GPS distance with any in-progress active GPS session
+        // without double-counting overlapping steps!
+        val activeSession = serviceBundle.walkingSession
+        val activeSessionGpsKm = if (activeSession.isRunningOrPaused &&
+            activeSession.distanceSource == DistanceSource.GPS &&
+            activeSession.gpsDistanceMeters > 0.0
+        ) {
+            activeSession.gpsDistanceMeters / 1000.0
+        } else {
+            0.0
+        }
+        val activeSessionGpsSteps = if (activeSessionGpsKm > 0.0) activeSession.sessionSteps else 0L
+
+        val smartDailyDistance = SmartDistanceResolver.resolveDailyDistance(
+            totalSteps = todayEntity.steps,
+            gpsDistanceKm = todayEntity.gpsDistanceKm + activeSessionGpsKm,
+            gpsSteps = todayEntity.gpsSteps + activeSessionGpsSteps,
+            strideLengthCm = settings.strideLengthCm,
+            isActiveGpsSessionRunning = activeSession.status == WalkingSessionStatus.ACTIVE && activeSessionGpsKm > 0.0
+        )
+
+        val effectiveSpeedKmh = if (activeSession.status == WalkingSessionStatus.ACTIVE) {
+            activeSession.currentSpeedKmh
+        } else {
+            serviceBundle.liveSpeedKmh
+        }
 
         val visibleHistory = allRecords.filter { it.steps > 0L || it.date == todayIso }
         val weeklyHistory = buildWeeklySummaries(visibleHistory)
@@ -311,15 +452,30 @@ class StepTrackerViewModel(
             durationSeconds = todayEntity.durationSeconds
         )
 
+        val effectiveSource = if (serviceBundle.activeSource != ActiveSensorSource.NONE) {
+            serviceBundle.activeSource
+        } else {
+            env.sensorInfo.activeSource
+        }
+
         return StepTrackerUiState(
             todayIso = todayIso,
             todayRecord = todayEntity,
+            yesterdayRecord = yesterdayEntity,
+            todayDistanceKm = smartDailyDistance.distanceKm,
+            todayDistanceSource = smartDailyDistance.source,
+            currentWalkingSpeedKmh = effectiveSpeedKmh,
             averageCadenceSpm = cadence,
             userSettings = settings,
             sensorInfo = env.sensorInfo,
+            activeSensorSource = effectiveSource,
             hasActivityPermission = env.hasActivityPermission,
+            hasLocationPermission = env.hasLocationPermission,
+            hasFineLocationPermission = env.hasFineLocationPermission,
             hasNotificationPermission = env.hasNotificationPermission,
-            isServiceRunning = serviceRunning,
+            isServiceRunning = serviceBundle.isServiceRunning,
+            activeWalkingSession = activeSession,
+            walkingSessions = sessions,
             dailyHistory = visibleHistory,
             weeklyHistory = weeklyHistory,
             monthlyHistory = monthlyHistory,
@@ -471,7 +627,6 @@ class StepTrackerViewModel(
     ): Pair<Int, Int> {
         if (recordsByDate.isEmpty()) return 0 to 0
 
-        // Current streak: count backwards starting today (or yesterday if today isn't done yet)
         var currentStreak = 0
         var cursor = todayIso
         val todayMet = recordsByDate[todayIso]?.let { it.goal > 0 && it.steps >= it.goal } == true
@@ -488,7 +643,6 @@ class StepTrackerViewModel(
             }
         }
 
-        // Longest streak across all historical days
         val goalDates = recordsByDate.values
             .filter { it.goal > 0 && it.steps >= it.goal }
             .map { it.date }

@@ -6,6 +6,7 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -27,14 +28,19 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.automirrored.rounded.DirectionsWalk
 import androidx.compose.material.icons.rounded.Bolt
+import androidx.compose.material.icons.rounded.GpsFixed
+import androidx.compose.material.icons.rounded.GpsOff
 import androidx.compose.material.icons.rounded.LocalFireDepartment
 import androidx.compose.material.icons.rounded.NotificationsActive
+import androidx.compose.material.icons.rounded.PlayArrow
 import androidx.compose.material.icons.rounded.Route
 import androidx.compose.material.icons.rounded.Sensors
 import androidx.compose.material.icons.rounded.SensorsOff
 import androidx.compose.material.icons.rounded.Shield
 import androidx.compose.material.icons.rounded.Speed
+import androidx.compose.material.icons.rounded.Straighten
 import androidx.compose.material.icons.rounded.Timer
 import androidx.compose.material.icons.rounded.Whatshot
 import androidx.compose.material3.Button
@@ -63,6 +69,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.example.R
 import com.example.domain.DateUtils
+import com.example.domain.DistanceSource
+import com.example.domain.GpsSignalQuality
+import com.example.service.ActiveSensorSource
+import com.example.service.WalkingSessionStatus
 import com.example.ui.components.CircularStepGauge
 import com.example.ui.components.MiniWeeklySparkBars
 import com.example.ui.theme.LocalFitnessColors
@@ -77,12 +87,15 @@ fun HomeScreen(
     onRequestNotificationPermission: () -> Unit,
     onOpenAppSettings: () -> Unit,
     onToggleBackgroundTracking: (Boolean) -> Unit,
-    onNavigateToStatistics: () -> Unit,
+    onNavigateToWalking: () -> Unit,
+    onNavigateToHistory: () -> Unit,
     onNavigateToSettings: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val fitnessColors = LocalFitnessColors.current
     val numberFormat = NumberFormat.getIntegerInstance(Locale.getDefault())
+    val userName = uiState.userSettings.userName
+    val session = uiState.activeWalkingSession
 
     Box(
         modifier = modifier.fillMaxSize(),
@@ -93,44 +106,61 @@ fun HomeScreen(
                 .fillMaxSize()
                 .widthIn(max = 680.dp),
             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 16.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Editorial Header + Live Hardware Status Pill
+            // Personalized Editorial Header: "Hello, Harsh!" + "Harsh's Smart Step Counter"
             item {
-                Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = DateUtils.formatFullHeaderDate(uiState.todayIso).uppercase(Locale.getDefault()),
-                            style = MaterialTheme.typography.labelMedium,
-                            color = MaterialTheme.colorScheme.primary
+                Column(modifier = Modifier.fillMaxWidth()) {
+                    Text(
+                        text = DateUtils.formatFullHeaderDate(uiState.todayIso).uppercase(Locale.getDefault()),
+                        style = MaterialTheme.typography.labelMedium,
+                        color = MaterialTheme.colorScheme.primary
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = "Hello, $userName!",
+                        style = MaterialTheme.typography.headlineLarge,
+                        color = MaterialTheme.colorScheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home_greeting_text")
+                    )
+                    Text(
+                        text = "${userName}'s Smart Step Counter",
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.testTag("home_subtitle_text")
+                    )
+
+                    Spacer(modifier = Modifier.height(10.dp))
+
+                    // Live Sensor Status + GPS Status Pills
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        SensorStatusBadge(
+                            activeSource = uiState.activeSensorSource,
+                            requiresPermission = uiState.sensorInfo.requiresActivityRecognitionPermission,
+                            hasPermission = uiState.hasActivityPermission,
+                            isServiceRunning = uiState.isServiceRunning
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.app_name),
-                            style = MaterialTheme.typography.headlineLarge,
-                            color = MaterialTheme.colorScheme.onBackground,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        GpsStatusBadge(
+                            sessionStatus = session.status,
+                            signalQuality = session.gpsSignalQuality,
+                            accuracyMeters = session.gpsAccuracyMeters,
+                            hasLocationPermission = uiState.hasLocationPermission
                         )
                     }
-
-                    Spacer(modifier = Modifier.width(12.dp))
-
-                    SensorStatusBadge(
-                        isHardwareAvailable = uiState.sensorInfo.isHardwareAvailable,
-                        hasPermission = uiState.hasActivityPermission,
-                        isServiceRunning = uiState.isServiceRunning
-                    )
                 }
             }
 
-            // Hardware Unavailable Card
+            // Sensor Unavailable Card (only when zero sensors exist on device)
             item {
-                AnimatedVisibility(visible = !uiState.sensorInfo.isHardwareAvailable) {
+                AnimatedVisibility(visible = !uiState.sensorInfo.isAnyStepTrackingAvailable) {
                     DiagnosticAlertCard(
                         icon = Icons.Rounded.SensorsOff,
                         accentColor = MaterialTheme.colorScheme.error,
@@ -149,7 +179,7 @@ fun HomeScreen(
             // Activity Recognition Permission Card (Android 10+)
             item {
                 AnimatedVisibility(
-                    visible = uiState.sensorInfo.isHardwareAvailable && !uiState.hasActivityPermission
+                    visible = uiState.sensorInfo.requiresActivityRecognitionPermission && !uiState.hasActivityPermission
                 ) {
                     DiagnosticAlertCard(
                         icon = Icons.Rounded.Shield,
@@ -169,9 +199,7 @@ fun HomeScreen(
             // Notification Permission Hint (Android 13+)
             item {
                 AnimatedVisibility(
-                    visible = uiState.sensorInfo.isHardwareAvailable &&
-                        uiState.hasActivityPermission &&
-                        !uiState.hasNotificationPermission
+                    visible = uiState.hasActivityPermission && !uiState.hasNotificationPermission
                 ) {
                     DiagnosticAlertCard(
                         icon = Icons.Rounded.NotificationsActive,
@@ -188,7 +216,7 @@ fun HomeScreen(
                 }
             }
 
-            // Hero Circular Step Progress Card
+            // Hero Circular Step Progress Gauge
             item {
                 Surface(
                     modifier = Modifier.fillMaxWidth(),
@@ -212,7 +240,7 @@ fun HomeScreen(
                                 color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                                 shape = MaterialTheme.shapes.extraLarge
                             )
-                            .padding(vertical = 24.dp, horizontal = 16.dp),
+                            .padding(vertical = 22.dp, horizontal = 16.dp),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(horizontalAlignment = Alignment.CenterHorizontally) {
@@ -225,7 +253,6 @@ fun HomeScreen(
 
                             Spacer(modifier = Modifier.height(14.dp))
 
-                            // Quick Goal Adjust Pill
                             Surface(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(50))
@@ -240,13 +267,13 @@ fun HomeScreen(
                                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                                 ) {
                                     Text(
-                                        text = "Daily Target: ${numberFormat.format(uiState.userSettings.dailyStepGoal)}",
+                                        text = "Daily Goal: ${numberFormat.format(uiState.userSettings.dailyStepGoal)} steps",
                                         style = MaterialTheme.typography.labelLarge,
                                         color = MaterialTheme.colorScheme.onSurface
                                     )
                                     Icon(
                                         imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                        contentDescription = "Edit daily target",
+                                        contentDescription = "Edit daily goal",
                                         tint = MaterialTheme.colorScheme.primary,
                                         modifier = Modifier.size(16.dp)
                                     )
@@ -257,17 +284,115 @@ fun HomeScreen(
                 }
             }
 
-            // 3-Column Bento Metrics: Distance (km), Calories (kcal), Active Time
+            // Quick GPS Walking Session Action Banner
+            item {
+                val isWalking = session.isRunningOrPaused
+                Surface(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(MaterialTheme.shapes.large)
+                        .clickable(onClick = onNavigateToWalking)
+                        .testTag("home_walking_session_cta"),
+                    shape = MaterialTheme.shapes.large,
+                    color = if (isWalking) {
+                        fitnessColors.stepContainer
+                    } else {
+                        MaterialTheme.colorScheme.surface
+                    },
+                    border = BorderStroke(
+                        1.dp,
+                        if (isWalking) fitnessColors.stepAccent.copy(alpha = 0.6f)
+                        else MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
+                    )
+                ) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 16.dp, vertical = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween
+                    ) {
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(42.dp)
+                                    .background(
+                                        if (isWalking) fitnessColors.stepAccent
+                                        else fitnessColors.stepContainer,
+                                        CircleShape
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Icon(
+                                    imageVector = if (isWalking) Icons.AutoMirrored.Rounded.DirectionsWalk else Icons.Rounded.PlayArrow,
+                                    contentDescription = "Walking tracker",
+                                    tint = if (isWalking) MaterialTheme.colorScheme.onPrimary else fitnessColors.stepAccent,
+                                    modifier = Modifier.size(22.dp)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(12.dp))
+                            Column {
+                                Text(
+                                    text = if (isWalking) {
+                                        if (session.status == WalkingSessionStatus.PAUSED) {
+                                            "Walking Session Paused"
+                                        } else {
+                                            "Live GPS Walking Session"
+                                        }
+                                    } else {
+                                        "Start GPS Walking Session"
+                                    },
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = if (isWalking) {
+                                        String.format(
+                                            Locale.getDefault(),
+                                            "%.2f km (%s) • %.1f km/h • %s",
+                                            session.primaryDistanceKm,
+                                            session.distanceSource.badgeLabel,
+                                            session.currentSpeedKmh,
+                                            DateUtils.formatDurationDetailed(session.activeDurationSeconds)
+                                        )
+                                    } else {
+                                        "Track live route, speed & auto-calibrate stride length"
+                                    },
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                            }
+                        }
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
+                            contentDescription = "Open Walking Tracker",
+                            tint = MaterialTheme.colorScheme.primary,
+                            modifier = Modifier.size(20.dp)
+                        )
+                    }
+                }
+            }
+
+            // 3-Column Bento Metrics: Smart Distance (with GPS/Est badge), Calories, Active Time
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                    horizontalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     MetricBentoCard(
                         icon = Icons.Rounded.Route,
                         label = stringResource(R.string.metric_distance),
-                        value = String.format(Locale.getDefault(), "%.2f", uiState.todayRecord.distanceKm),
-                        unit = stringResource(R.string.unit_km),
+                        value = String.format(Locale.getDefault(), "%.2f", uiState.todayDistanceKm),
+                        unit = "km",
+                        badgeText = uiState.todayDistanceSource.badgeLabel,
+                        badgeColor = if (uiState.todayDistanceSource == DistanceSource.GPS) {
+                            fitnessColors.stepAccent
+                        } else {
+                            fitnessColors.distanceAccent
+                        },
                         accentColor = fitnessColors.distanceAccent,
                         containerTint = fitnessColors.distanceContainer,
                         testTag = "metric_distance_card",
@@ -277,7 +402,9 @@ fun HomeScreen(
                         icon = Icons.Rounded.LocalFireDepartment,
                         label = stringResource(R.string.metric_calories),
                         value = String.format(Locale.getDefault(), "%.0f", uiState.todayRecord.caloriesKcal),
-                        unit = stringResource(R.string.unit_kcal),
+                        unit = "kcal",
+                        badgeText = null,
+                        badgeColor = fitnessColors.calorieAccent,
                         accentColor = fitnessColors.calorieAccent,
                         containerTint = fitnessColors.calorieContainer,
                         testTag = "metric_calories_card",
@@ -288,6 +415,8 @@ fun HomeScreen(
                         label = stringResource(R.string.metric_duration),
                         value = DateUtils.formatDuration(uiState.todayRecord.durationSeconds),
                         unit = "active",
+                        badgeText = null,
+                        badgeColor = fitnessColors.durationAccent,
                         accentColor = fitnessColors.durationAccent,
                         containerTint = fitnessColors.durationContainer,
                         testTag = "metric_duration_card",
@@ -296,7 +425,34 @@ fun HomeScreen(
                 }
             }
 
-            // Streak & Cadence Insights Row
+            // Walking Speed + Current Stride Length Row
+            item {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(12.dp)
+                ) {
+                    InsightSmallCard(
+                        icon = Icons.Rounded.Speed,
+                        accent = fitnessColors.distanceAccent,
+                        title = "Walking Speed",
+                        value = String.format(Locale.getDefault(), "%.1f km/h", uiState.currentWalkingSpeedKmh),
+                        subtitle = if (uiState.averageCadenceSpm > 0) "${uiState.averageCadenceSpm} spm avg" else "Cadence ready",
+                        testTag = "metric_speed_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                    InsightSmallCard(
+                        icon = Icons.Rounded.Straighten,
+                        accent = fitnessColors.stepAccent,
+                        title = "Stride Length",
+                        value = String.format(Locale.getDefault(), "%.1f cm", uiState.userSettings.strideLengthCm),
+                        subtitle = uiState.userSettings.strideCalibrationSource.label,
+                        testTag = "metric_stride_card",
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+            }
+
+            // Streak + Background Tracking Control Row
             item {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -308,79 +464,39 @@ fun HomeScreen(
                         title = "Goal Streak",
                         value = "${uiState.currentStreakDays} ${if (uiState.currentStreakDays == 1) "day" else "days"}",
                         subtitle = "Best: ${uiState.longestStreakDays}d",
+                        testTag = "metric_streak_card",
                         modifier = Modifier.weight(1f)
                     )
-                    InsightSmallCard(
-                        icon = Icons.Rounded.Speed,
-                        accent = fitnessColors.stepAccent,
-                        title = "Avg Cadence",
-                        value = if (uiState.averageCadenceSpm > 0) "${uiState.averageCadenceSpm} spm" else "—",
-                        subtitle = "Stride ${uiState.userSettings.strideLengthCm.toInt()} cm",
-                        modifier = Modifier.weight(1f)
-                    )
-                }
-            }
-
-            // Background Tracking Control Strip
-            if (uiState.sensorInfo.isHardwareAvailable && uiState.hasActivityPermission) {
-                item {
-                    Card(
-                        modifier = Modifier.fillMaxWidth(),
+                    Surface(
+                        modifier = Modifier.weight(1f),
                         shape = MaterialTheme.shapes.large,
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.surface
-                        ),
-                        border = androidx.compose.foundation.BorderStroke(
-                            1.dp,
-                            MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                        )
+                        color = MaterialTheme.colorScheme.surface,
+                        border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                     ) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .padding(horizontal = 16.dp, vertical = 14.dp),
+                                .padding(horizontal = 12.dp, vertical = 14.dp),
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.SpaceBetween
                         ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
-                            ) {
-                                Box(
-                                    modifier = Modifier
-                                        .size(40.dp)
-                                        .background(
-                                            color = fitnessColors.stepContainer,
-                                            shape = RoundedCornerShape(12.dp)
-                                        ),
-                                    contentAlignment = Alignment.Center
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Rounded.Bolt,
-                                        contentDescription = null,
-                                        tint = fitnessColors.stepAccent,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column {
-                                    Text(
-                                        text = "Background Step Service",
-                                        style = MaterialTheme.typography.titleMedium,
-                                        color = MaterialTheme.colorScheme.onSurface
-                                    )
-                                    Text(
-                                        text = if (uiState.isServiceRunning) {
-                                            "Counting in background • Low-power hardware FIFO"
-                                        } else {
-                                            "Only counting while app is open"
-                                        },
-                                        style = MaterialTheme.typography.bodySmall,
-                                        color = MaterialTheme.colorScheme.onSurfaceVariant
-                                    )
-                                }
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = "Background",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
+                                Text(
+                                    text = if (uiState.isServiceRunning) "Running" else "Paused",
+                                    style = MaterialTheme.typography.titleMedium,
+                                    color = MaterialTheme.colorScheme.onSurface
+                                )
+                                Text(
+                                    text = "Screen-off",
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                                )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
                             Switch(
                                 checked = uiState.userSettings.backgroundTrackingEnabled,
                                 onCheckedChange = onToggleBackgroundTracking,
@@ -397,16 +513,11 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(MaterialTheme.shapes.large)
-                        .clickable(onClick = onNavigateToStatistics)
+                        .clickable(onClick = onNavigateToHistory)
                         .testTag("home_weekly_preview_card"),
                     shape = MaterialTheme.shapes.large,
-                    colors = CardDefaults.cardColors(
-                        containerColor = MaterialTheme.colorScheme.surface
-                    ),
-                    border = androidx.compose.foundation.BorderStroke(
-                        1.dp,
-                        MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f)
-                    )
+                    colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surface),
+                    border = BorderStroke(1.dp, MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f))
                 ) {
                     Column(modifier = Modifier.padding(18.dp)) {
                         Row(
@@ -431,13 +542,13 @@ fun HomeScreen(
                                 horizontalArrangement = Arrangement.spacedBy(4.dp)
                             ) {
                                 Text(
-                                    text = "Stats",
+                                    text = "History",
                                     style = MaterialTheme.typography.labelLarge,
                                     color = MaterialTheme.colorScheme.primary
                                 )
                                 Icon(
                                     imageVector = Icons.AutoMirrored.Rounded.ArrowForward,
-                                    contentDescription = "View statistics",
+                                    contentDescription = "Open History",
                                     tint = MaterialTheme.colorScheme.primary,
                                     modifier = Modifier.size(16.dp)
                                 )
@@ -458,53 +569,44 @@ fun HomeScreen(
 
 @Composable
 private fun SensorStatusBadge(
-    isHardwareAvailable: Boolean,
+    activeSource: ActiveSensorSource,
+    requiresPermission: Boolean,
     hasPermission: Boolean,
     isServiceRunning: Boolean
 ) {
     val fitnessColors = LocalFitnessColors.current
+    val isLive = activeSource != ActiveSensorSource.NONE && (!requiresPermission || hasPermission)
     val (label, dotColor, bgColor, icon) = when {
-        !isHardwareAvailable -> Quad(
+        activeSource == ActiveSensorSource.NONE -> BadgeStyle(
             "No Sensor",
             MaterialTheme.colorScheme.error,
             MaterialTheme.colorScheme.errorContainer,
             Icons.Rounded.SensorsOff
         )
-        !hasPermission -> Quad(
-            "Permit",
+        requiresPermission && !hasPermission -> BadgeStyle(
+            "Sensor Permission",
             fitnessColors.calorieAccent,
             fitnessColors.calorieContainer,
             Icons.Rounded.Shield
         )
-        isServiceRunning -> Quad(
-            "Live",
+        else -> BadgeStyle(
+            if (isServiceRunning) activeSource.shortLabel else "${activeSource.shortLabel} (FG)",
             fitnessColors.stepAccent,
             fitnessColors.stepContainer,
             Icons.Rounded.Sensors
         )
-        else -> Quad(
-            "Active",
-            fitnessColors.distanceAccent,
-            fitnessColors.distanceContainer,
-            Icons.Rounded.Sensors
-        )
     }
 
-    val pulseAlpha = if (isHardwareAvailable && hasPermission) {
-        val transition = rememberInfiniteTransition(label = "live_pulse")
+    val pulseAlpha = if (isLive) {
+        val transition = rememberInfiniteTransition(label = "sensor_pulse")
         val alpha by transition.animateFloat(
             initialValue = 1f,
             targetValue = 0.35f,
-            animationSpec = infiniteRepeatable(
-                animation = tween(950),
-                repeatMode = RepeatMode.Reverse
-            ),
-            label = "dot_alpha"
+            animationSpec = infiniteRepeatable(tween(950), RepeatMode.Reverse),
+            label = "sensor_dot"
         )
         alpha
-    } else {
-        1f
-    }
+    } else 1f
 
     Surface(
         shape = RoundedCornerShape(50),
@@ -512,13 +614,13 @@ private fun SensorStatusBadge(
         modifier = Modifier.testTag("sensor_status_badge")
     ) {
         Row(
-            modifier = Modifier.padding(horizontal = 12.dp, vertical = 7.dp),
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(6.dp)
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
         ) {
             Box(
                 modifier = Modifier
-                    .size(8.dp)
+                    .size(7.dp)
                     .alpha(pulseAlpha)
                     .background(dotColor, CircleShape)
             )
@@ -526,11 +628,11 @@ private fun SensorStatusBadge(
                 imageVector = icon,
                 contentDescription = null,
                 tint = dotColor,
-                modifier = Modifier.size(14.dp)
+                modifier = Modifier.size(13.dp)
             )
             Text(
                 text = label,
-                style = MaterialTheme.typography.labelMedium,
+                style = MaterialTheme.typography.labelSmall,
                 fontWeight = FontWeight.Bold,
                 color = dotColor
             )
@@ -538,7 +640,73 @@ private fun SensorStatusBadge(
     }
 }
 
-private data class Quad<A, B, C, D>(val first: A, val second: B, val third: C, val fourth: D)
+@Composable
+private fun GpsStatusBadge(
+    sessionStatus: WalkingSessionStatus,
+    signalQuality: GpsSignalQuality,
+    accuracyMeters: Float?,
+    hasLocationPermission: Boolean
+) {
+    val fitnessColors = LocalFitnessColors.current
+    val (label, tint, bg, icon) = when {
+        sessionStatus == WalkingSessionStatus.ACTIVE && accuracyMeters != null -> BadgeStyle(
+            "GPS ±${accuracyMeters.toInt()}m",
+            if (accuracyMeters <= 10f) fitnessColors.stepAccent else fitnessColors.calorieAccent,
+            if (accuracyMeters <= 10f) fitnessColors.stepContainer else fitnessColors.calorieContainer,
+            Icons.Rounded.GpsFixed
+        )
+        sessionStatus == WalkingSessionStatus.ACTIVE -> BadgeStyle(
+            signalQuality.label,
+            fitnessColors.distanceAccent,
+            fitnessColors.distanceContainer,
+            Icons.Rounded.GpsFixed
+        )
+        hasLocationPermission -> BadgeStyle(
+            "GPS Standby",
+            fitnessColors.distanceAccent,
+            fitnessColors.distanceContainer.copy(alpha = 0.7f),
+            Icons.Rounded.GpsFixed
+        )
+        else -> BadgeStyle(
+            "GPS Off",
+            MaterialTheme.colorScheme.onSurfaceVariant,
+            MaterialTheme.colorScheme.surfaceContainer,
+            Icons.Rounded.GpsOff
+        )
+    }
+
+    Surface(
+        shape = RoundedCornerShape(50),
+        color = bg,
+        modifier = Modifier.testTag("gps_status_badge")
+    ) {
+        Row(
+            modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(5.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = tint,
+                modifier = Modifier.size(13.dp)
+            )
+            Text(
+                text = label,
+                style = MaterialTheme.typography.labelSmall,
+                fontWeight = FontWeight.Bold,
+                color = tint
+            )
+        }
+    }
+}
+
+private data class BadgeStyle(
+    val label: String,
+    val tint: Color,
+    val bg: Color,
+    val icon: ImageVector
+)
 
 @Composable
 private fun MetricBentoCard(
@@ -546,6 +714,8 @@ private fun MetricBentoCard(
     label: String,
     value: String,
     unit: String,
+    badgeText: String?,
+    badgeColor: Color,
     accentColor: Color,
     containerTint: Color,
     testTag: String,
@@ -565,22 +735,37 @@ private fun MetricBentoCard(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                     shape = MaterialTheme.shapes.large
                 )
-                .padding(14.dp)
+                .padding(12.dp)
         ) {
-            Box(
-                modifier = Modifier
-                    .size(34.dp)
-                    .background(containerTint, RoundedCornerShape(10.dp)),
-                contentAlignment = Alignment.Center
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
             ) {
-                Icon(
-                    imageVector = icon,
-                    contentDescription = label,
-                    tint = accentColor,
-                    modifier = Modifier.size(18.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(32.dp)
+                        .background(containerTint, RoundedCornerShape(10.dp)),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = icon,
+                        contentDescription = label,
+                        tint = accentColor,
+                        modifier = Modifier.size(17.dp)
+                    )
+                }
+                if (badgeText != null) {
+                    Text(
+                        text = badgeText,
+                        style = MaterialTheme.typography.labelSmall,
+                        fontWeight = FontWeight.Bold,
+                        color = badgeColor,
+                        maxLines = 1
+                    )
+                }
             }
-            Spacer(modifier = Modifier.height(12.dp))
+            Spacer(modifier = Modifier.height(10.dp))
             Text(
                 text = value,
                 style = MaterialTheme.typography.headlineMedium,
@@ -607,10 +792,11 @@ private fun InsightSmallCard(
     title: String,
     value: String,
     subtitle: String,
+    testTag: String,
     modifier: Modifier = Modifier
 ) {
     Surface(
-        modifier = modifier,
+        modifier = modifier.testTag(testTag),
         shape = MaterialTheme.shapes.large,
         color = MaterialTheme.colorScheme.surface
     ) {
@@ -622,20 +808,20 @@ private fun InsightSmallCard(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.7f),
                     shape = MaterialTheme.shapes.large
                 )
-                .padding(14.dp),
+                .padding(13.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
             Box(
                 modifier = Modifier
-                    .size(38.dp)
-                    .background(accent.copy(alpha = 0.14f), RoundedCornerShape(12.dp)),
+                    .size(36.dp)
+                    .background(accent.copy(alpha = 0.14f), RoundedCornerShape(11.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = title,
                     tint = accent,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(19.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
@@ -643,17 +829,22 @@ private fun InsightSmallCard(
                 Text(
                     text = title,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1
                 )
                 Text(
                     text = value,
-                    style = MaterialTheme.typography.titleLarge,
-                    color = MaterialTheme.colorScheme.onSurface
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                    maxLines = 1
                 )
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.labelSmall,
-                    color = MaterialTheme.colorScheme.onSurfaceVariant
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }

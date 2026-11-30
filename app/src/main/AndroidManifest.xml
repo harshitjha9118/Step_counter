@@ -2,19 +2,33 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- Hardware step counter sensor (optional so app installs & gracefully reports on unsupported hardware) -->
+    <!-- Hardware sensors (optional so hybrid fallback works cleanly on all devices) -->
     <uses-feature
         android:name="android.hardware.sensor.stepcounter"
         android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.stepdetector"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.sensor.accelerometer"
+        android:required="false" />
+    <uses-feature
+        android:name="android.hardware.location.gps"
+        android:required="false" />
 
-    <!-- Required on Android 10 (API 29)+ to access TYPE_STEP_COUNTER -->
+    <!-- Required on Android 10 (API 29)+ to access TYPE_STEP_COUNTER and TYPE_STEP_DETECTOR -->
     <uses-permission android:name="android.permission.ACTIVITY_RECOGNITION" />
 
-    <!-- Required for continuous background step tracking via Foreground Service -->
+    <!-- Foreground location permissions used strictly during active GPS walking sessions -->
+    <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
+    <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+
+    <!-- Required for continuous background step tracking and active GPS walking sessions -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
 
-    <!-- Required on Android 13 (API 33)+ to display tracking and goal notifications -->
+    <!-- Required on Android 13 (API 33)+ to display tracking, session, and goal notifications -->
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!-- Required to restore baseline & resume tracking after device restart -->
@@ -47,7 +61,7 @@
             android:name=".service.StepTrackingService"
             android:enabled="true"
             android:exported="false"
-            android:foregroundServiceType="health" />
+            android:foregroundServiceType="health|location" />
 
         <receiver
             android:name=".receiver.BootCompletedReceiver"

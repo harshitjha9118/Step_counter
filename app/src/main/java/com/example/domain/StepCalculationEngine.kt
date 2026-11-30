@@ -216,4 +216,77 @@ object StepCalculationEngine {
             stepDelta = delta
         )
     }
+
+    /**
+     * Processes direct step increments from TYPE_STEP_DETECTOR or Accelerometer fallback
+     * strictly when TYPE_STEP_COUNTER is unavailable on the device.
+     */
+    fun onDirectStepDelta(
+        currentState: SensorTrackingState,
+        stepDelta: Long,
+        nowMs: Long,
+        todayDate: String
+    ): StepUpdateResult {
+        if (stepDelta <= 0L) {
+            return StepUpdateResult(newState = currentState, stepDelta = 0L)
+        }
+
+        if (currentState.activeDate.isBlank()) {
+            val durationAddMs = FitnessCalculator.calculateDurationIncrementMs(
+                stepDelta = stepDelta,
+                lastEventTimestampMs = 0L,
+                nowMs = nowMs
+            )
+            return StepUpdateResult(
+                newState = currentState.copy(
+                    activeDate = todayDate,
+                    accumulatedStepsToday = stepDelta,
+                    walkingDurationMsToday = durationAddMs,
+                    lastStepEventTimestampMs = nowMs
+                ),
+                stepDelta = stepDelta
+            )
+        }
+
+        if (currentState.activeDate != todayDate) {
+            val archived = ArchivedDayRecord(
+                date = currentState.activeDate,
+                steps = currentState.accumulatedStepsToday,
+                durationSeconds = currentState.walkingDurationMsToday / 1000L
+            )
+            val durationAddMs = FitnessCalculator.calculateDurationIncrementMs(
+                stepDelta = stepDelta,
+                lastEventTimestampMs = 0L,
+                nowMs = nowMs
+            )
+            return StepUpdateResult(
+                newState = SensorTrackingState(
+                    activeDate = todayDate,
+                    lastRawSensorValue = currentState.lastRawSensorValue,
+                    accumulatedStepsToday = stepDelta,
+                    walkingDurationMsToday = durationAddMs,
+                    lastStepEventTimestampMs = nowMs,
+                    rebootPending = false,
+                    goalNotifiedDate = currentState.goalNotifiedDate
+                ),
+                archivedPreviousDay = archived,
+                stepDelta = stepDelta
+            )
+        }
+
+        val durationAddMs = FitnessCalculator.calculateDurationIncrementMs(
+            stepDelta = stepDelta,
+            lastEventTimestampMs = currentState.lastStepEventTimestampMs,
+            nowMs = nowMs
+        )
+
+        return StepUpdateResult(
+            newState = currentState.copy(
+                accumulatedStepsToday = currentState.accumulatedStepsToday + stepDelta,
+                walkingDurationMsToday = currentState.walkingDurationMsToday + durationAddMs,
+                lastStepEventTimestampMs = nowMs
+            ),
+            stepDelta = stepDelta
+        )
+    }
 }

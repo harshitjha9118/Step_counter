@@ -22,6 +22,6 @@ dependencyResolutionManagement {
   }
 }
 
-rootProject.name = "Harsh Step Tracker"
+rootProject.name = "Smart Step Counter"
 
 include(":app")
